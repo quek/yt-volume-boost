@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "YouTube Volume Boost",
+  "version": "1.0.0",
+  "description": "YouTube の音量を 100% 以上に増幅します。",
+  "permissions": ["storage"],
+  "host_permissions": ["https://www.youtube.com/*", "https://music.youtube.com/*"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "YouTube Volume Boost"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*", "https://music.youtube.com/*"],
+      "js": ["settings.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

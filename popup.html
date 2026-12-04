@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<style>
+  body { font-family: system-ui, sans-serif; width: 260px; margin: 0; padding: 14px; font-size: 13px; }
+  h1 { font-size: 14px; margin: 0 0 12px; }
+  .row { margin: 10px 0; }
+  label { cursor: pointer; }
+  input[type=range] { width: 100%; }
+  .val { float: right; font-weight: bold; }
+  .modes label { margin-right: 14px; }
+  #status { margin-top: 12px; padding: 8px; background: #f2f2f2; border-radius: 6px; line-height: 1.6; }
+  .hidden { display: none; }
+  .note { color: #777; font-size: 11px; }
+</style>
+</head>
+<body>
+  <h1>YouTube Volume Boost</h1>
+
+  <div class="row">
+    <label><input type="checkbox" id="enabled"> このタブで有効にする</label>
+  </div>
+
+  <div class="row modes">
+    <label><input type="radio" name="mode" value="auto"> 自動</label>
+    <label><input type="radio" name="mode" value="manual"> 手動</label>
+  </div>
+
+  <div class="row" id="autoBox">
+    最大倍率 <span class="val" id="maxGainVal"></span>
+    <input type="range" id="maxGain" step="10">
+    <div class="note">小さい動画だけ自動で持ち上げます（この倍率まで）</div>
+  </div>
+
+  <div class="row hidden" id="manualBox">
+    倍率 <span class="val" id="gainVal"></span>
+    <input type="range" id="gain" step="10">
+  </div>
+
+  <div id="status">状態を確認中…</div>
+
+<script src="settings.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>
