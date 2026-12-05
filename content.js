@@ -3,6 +3,10 @@
 (() => {
   const TARGET_DB = -18;         // 自動モードの目標音量 (RMS, dBFS)
   const GATE_DB = -55;           // これより小さい音は無音とみなし測定しない
+  const HEADROOM_DB = 3;         // 自動モードで、直近の音量が目標をこれ以上超えないよう倍率を抑える
+  const AVG_N = 100;             // 自動モードの音量の平均に使う測定の数（TICK_MS ごとに 1 つ。約10秒）
+  const START_N = 10;            // 自動モードで、増幅を始めるのに必要な測定の数（約1秒）
+  const TRUST_N = 50;            // 自動モードで、測定がこの数（約5秒）たまるまでは増幅を控えめにする
   const LIMIT_THRESHOLD_DB = -2; // リミッターが効き始める音量 (dBFS)
   const LIMIT_RATIO = 20;
   const TICK_MS = 100;
@@ -142,7 +146,7 @@
     const ch = {
       boost, wet, dry, analyser,
       buf: new Float32Array(analyser.fftSize),
-      loud: { energy: 0, n: 0 }, // いま読み込んでいる動画の音量の測定値
+      loud: { energy: 0, recent: 0, n: 0 }, // いま読み込んでいる動画の音量の測定値
       target: 1, boosting: false, isAd: false, supported: true,
       loadedSinceV: false,       // URL の動画 ID が最後に変わってから、新しい読み込みがあったか
     };
@@ -158,7 +162,7 @@
 
   // 新しい動画になったので、倍率をすぐ 100% に戻して測定をやり直す
   function newMedia(ch) {
-    ch.loud = { energy: 0, n: 0 };
+    ch.loud = { energy: 0, recent: 0, n: 0 };
     ch.target = 1;
     glide(ch.boost.gain, 1, 0.02);
   }
@@ -173,17 +177,28 @@
       const power = sum / ch.buf.length / (video.volume * video.volume);
       const db = 10 * Math.log10(power + 1e-12);
       if (db > GATE_DB) {
-        const a = Math.max(1 / (m.n + 1), 0.01); // 最初は速く、その後は約10秒の平均
+        const a = Math.max(1 / (m.n + 1), 1 / AVG_N); // 最初は速く、その後は約10秒の平均
         m.energy = m.n === 0 ? power : m.energy * (1 - a) + power * a;
+        // 直近の音量。大きくなったらすぐ（約0.15秒）、小さくなったらゆっくり（約0.5秒）追う
+        m.recent += (power - m.recent) * (power > m.recent ? 0.5 : 0.2);
         m.n++;
       }
     }
     // 測定が足りない間は増幅しない（前の動画の倍率を持ち越して大音量にならないように）
-    if (m.n < 10) return 1;
+    if (m.n < START_N) return 1;
 
+    // 倍率は長い平均の音量から決める。ただし静かな前置き・フェードイン・静かな場面の後に大きい音が来ると、
+    // 平均が追いつくまでの数秒間は増幅しすぎるので、直近の音量が目標 + 余裕を超えない倍率までに抑える。
+    // 余裕は、平均がまだ短い最初の約10秒は 0 から少しずつ広げ、後で落ち着く音量より大きくならないようにする
+    const headroomDb = HEADROOM_DB * Math.min(m.n / AVG_N, 1);
     const loudDb = 10 * Math.log10(m.energy + 1e-12);
-    const g = Math.pow(10, (TARGET_DB - loudDb) / 20);
-    return clamp(g, 1, settings.maxGain); // 小さくはしない
+    const recentDb = 10 * Math.log10(m.recent + 1e-12);
+    const gainDb = Math.min(TARGET_DB - loudDb, TARGET_DB + headroomDb - recentDb);
+    const g = clamp(Math.pow(10, gainDb / 20), 1, settings.maxGain); // 小さくはしない
+
+    // 最初の数秒だけでは、小さい動画なのか、静かな出だし（フェードインなど）の後に大きくなる動画なのか
+    // 分からない。そのため増幅量（dB）は、測定がたまるにつれて少しずつ（約5秒かけて）全部まで許す
+    return Math.pow(g, Math.min((m.n - START_N) / (TRUST_N - START_N), 1));
   }
 
   function update(video, ch) {
@@ -194,9 +209,13 @@
     let target = 1;
     if (boosting) target = settings.mode === 'manual' ? settings.gain : autoGain(video, ch);
 
-    // 増幅をやめるとき（オフ・広告中など）は即座に、それ以外はなめらかに変えてノイズを防ぐ
+    // 増幅をやめるとき（オフ・広告中など）は即座に、それ以外はなめらかに変えてノイズを防ぐ。
+    // 自動モードでは、下げるとき（大きすぎる音を抑えるとき）は速く、上げるときはゆっくり
     if (Math.abs(target - ch.target) > 0.001) {
-      glide(ch.boost.gain, target, !boosting ? 0.02 : settings.mode === 'auto' ? 0.8 : 0.08);
+      const tc = !boosting ? 0.02
+        : settings.mode === 'manual' ? 0.08
+        : target < ch.boost.gain.value ? 0.1 : 0.8;
+      glide(ch.boost.gain, target, tc);
       ch.target = target;
     }
     // 増幅しないときは、リミッターを通さず元の音のまま出す
